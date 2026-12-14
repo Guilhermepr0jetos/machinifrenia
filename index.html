@@ -23,7 +23,7 @@
 		<a href="/algo/">🎯 The Algo Rithm</a>
 	</div>
 	<div class="elementosUserInfo">
-		<a href="/machini-tag">🏷️ Tag do dia</a>
+		<a href="/machini-tag" data-tag-link>🏷️ Tag do dia</a>
 	</div>
 	<div class="elementosUserInfo">
 		<a href="#" data-vote-link hidden>🗳️ Votação</a>
@@ -347,6 +347,11 @@ function adicionarAlgoVideo(id, label) {
 
 // Busca a seleção do dia (vídeos que têm a tag) e adiciona à vitrine.
 async function carregarVideosDaTag() {
+  // Espera a interface descobrir o servidor (tag + votacao) em vote-server.txt.
+  if (window.MACHINI_SERVER_READY) {
+    try { await window.MACHINI_SERVER_READY; } catch (_) {}
+  }
+
   const fonte = window.MACHINI_TAG_JSON || '/machini-tag.json';
 
   try {
