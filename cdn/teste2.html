@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GamerLuigi - Intro</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body, html {
+      height: 100%;
+      background-color: #000;
+      color: #0f0;
+      font-family: 'Orbitron', sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      text-align: center;
+      padding: 10px;
+    }
+
+    h1 {
+      font-size: 5vw;
+      margin-bottom: 20px;
+      animation: blink 1s infinite;
+    }
+
+    .video-wrapper {
+      width: 90%;
+      max-width: 600px;
+      border: 3px solid #0f0;
+      border-radius: 15px;
+      box-shadow: 0 0 20px #0f0;
+      cursor: pointer;
+      margin-top: 20px;
+    }
+
+    .video-wrapper video {
+      width: 100%;
+      border-radius: 15px;
+      pointer-events: none; /* evita cliques no player nativo */
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+
+    /* Ajustes para telas menores */
+    @media (max-width: 480px) {
+      h1 {
+        font-size: 6vw;
+      }
+
+      .video-wrapper {
+        width: 100%;
+      }
+    }
+	@media (max-width: 800px) and (orientation: landscape) {
+	  h1 {
+		font-size: 3vw;
+	  }
+	}
+
+  </style>
+</head>
+<body>
+  <h1>GamerLuigi Takeover (click on the green square if it doesn't load) (clique no quadrado verde caso não carregue)</h1>
+  <div class="video-wrapper" onclick="window.open('http://146.235.35.49:3900/machinifrenia/real%20racing.mp4', '_blank')">
+    <video src="http://146.235.35.49:3900/machinifrenia/real%20racing.mp4" autoplay loop></video>
+  </div>
+</body>
+</html>
