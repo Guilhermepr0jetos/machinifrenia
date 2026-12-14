@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>assistir videos e criar paginas interessantes</title>
 <script async src="https://ss.mrmnd.com/native.js"></script>
+<script src="/bot-guard/gate.js" data-scope="page:view"></script>
+<script src="/vote-config.js"></script>
 </head>
 <body>
 <div id="userInfo">
@@ -17,11 +19,21 @@
 	<div class="elementosUserInfo">
 		Usuario: Default
 	</div>
+	<div class="elementosUserInfo" hidden>
+		<a href="/algo/">🎯 The Algo Rithm</a>
+	</div>
+	<div class="elementosUserInfo">
+		<a href="/machini-tag">🏷️ Tag do dia</a>
+	</div>
+	<div class="elementosUserInfo">
+		<a href="#" data-vote-link hidden>🗳️ Votação</a>
+	</div>
 	<div id="endereçoPagina" class="elementosUserInfo">
 		
 	</div>
 	
 	<input type="file" id="htmlFileInput" accept=".html">
+	<input type="file" id="jsonVideosInput" accept=".json,application/json" hidden title="Carregar JSON de vídeos (substitui os vídeos da vitrine)">
 	
   	<div id='cacheON'>
 		
@@ -34,6 +46,7 @@
 		<button id="deleteHome">delete Home</button>
 		<button id="addEditor">add Editor</button>
 		<button id="deleteEditor">delete Editor</button>
+		<button id="puxarPlaylist">puxar playlist</button>
 	</div>
 </div>
 
@@ -114,10 +127,38 @@
 			border: 2px solid #000;
 		}
 	}
+
+	/* Cartões de vídeo do Algo Rithm misturados na vitrine. */
+	.menuPortfolio.videoCard {
+		position: relative;
+		cursor: pointer;
+		overflow: hidden;
+	}
+
+	.menuPortfolio.videoCard .playIcon {
+		position: absolute;
+		top: 50%;
+		left: 50%;
+		transform: translate(-50%, -50%);
+		font-size: 2.2rem;
+		color: #fff;
+		text-shadow: 0 0 10px #000;
+		pointer-events: none;
+	}
+
+	.menuPortfolio.videoCard iframe {
+		width: 100%;
+		height: 100%;
+		border: 0;
+	}
 </style>
 <script>
 
-	const dominio = "https://machinifrenia.vercel.app/";
+	// Base do site derivada da propria pagina: funciona na raiz (/), em
+	// subpastas (ex.: GitHub Pages /machinifrenia/) e atras de tuneis, sem
+	// dominio fixo. Mesma origem => sem mixed content em HTTPS.
+	const siteBase = new URL(".", window.location.href).href;
+	const dominio = siteBase;
 	//fallback for googleSites!
 	const googleSites = false;
 
@@ -159,17 +200,23 @@ document.getElementById("endereçoPagina").textContent=window.location.href;
 // URL do seu servidor ou endpoint do banco de dados
     //const apiUrl = '';
 
+// O CDN do bot-guard serve /cdn/* do espelho (temporario) do Google Drive.
+// Se o servidor nao estiver presente, cai para os CDNs estaticos antigos.
 const BDbancoDeDados = [
+						//cdn google drive
+						siteBase + 'cdn/BD.html',
+
 						//no cache CDN
 						'https://machinifrenia.vercel.app/cdn/BD.html',
 						//no cache CDN
 
 						//cache CDN
-					    'https://guilhermepr0jetos.github.io/machinifrenia/cdn/BD.html',
-                        'https://contentdeliverynetworkmchfrenia.helioho.st/www.mchfrenia.com/BD.html'
+						'https://guilhermepr0jetos.github.io/machinifrenia/cdn/BD.html',
 					   ];
 
 const isCacheDB = [
+				// CDN do bot-guard (Google Drive)
+				siteBase + 'cdn/isCache.html',
 				//no cache CDN
 				'https://machinifrenia.vercel.app/cdn/isCache.html'
 				//no cache CDN
@@ -180,16 +227,184 @@ let teste;
 let gamesData = [];
 let bdID = 0;
 
+// Vídeos do Algo Rithm, misturados na vitrine inicial junto com os jogos.
+let algoVideos = [];
+
+// Fonte dos vídeos (lista JSON com {id, label}).
+const algoVideoSource = 'cdn/algoVideos.json';
+
 // Variáveis para controle da paginação
     const itensPorPagina = 10; // Número de itens por página
     let paginaAtual = 1; // Página inicial
 
+// Coloca um vídeo a cada N jogos, para ficar homogêneo na vitrine.
+const jogosPorVideo = 3;
+
+// Ordem da vitrine desta sessão (embaralhada 1x por carregamento).
+let vitrineItens = null;
+
+// Fisher-Yates: devolve uma cópia embaralhada do array.
+function embaralhar(arr) {
+  const out = (arr || []).slice();
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+function mesclarComVideos(lista) {
+  const games = lista || [];
+  if (!algoVideos.length) return games.slice();
+
+  const out = [];
+  let v = 0;
+
+  for (let i = 0; i < games.length; i++) {
+    out.push(games[i]);
+    if ((i + 1) % jogosPorVideo === 0 && v < algoVideos.length) {
+      out.push(algoVideos[v++]);
+    }
+  }
+
+  while (v < algoVideos.length) out.push(algoVideos[v++]);
+  return out;
+}
+
+// Monta a ordem embaralhada da vitrine (só quando ainda não foi montada).
+function montarVitrine(lista) {
+  if (vitrineItens) return vitrineItens;
+  vitrineItens = embaralhar(mesclarComVideos(lista));
+  return vitrineItens;
+}
+
+// Carrega os vídeos do Algo Rithm e re-renderiza a vitrine misturada.
+async function carregarAlgoVideos() {
+  try {
+    const res = await fetch(algoVideoSource, { cache: 'no-store' });
+    if (!res.ok) throw new Error('fonte indisponível');
+
+    const texto = await res.text();
+    const entradas = [];
+
+    // Formato JSON: [{ "id": "...", "label": "..." }, ...]
+    try {
+      const lista = JSON.parse(texto);
+      if (Array.isArray(lista)) {
+        lista.forEach(v => {
+          if (v && typeof v === 'object') {
+            entradas.push({
+              id: v.id ?? v.ID ?? v.Id,
+              label: v.label || v.Label || ''
+            });
+          }
+        });
+      }
+    } catch (e) {
+      // Não é JSON: tenta o formato em blocos (video1{ Id=... }).
+      const blocks = texto.match(/video\d+\s*{[^}]*}/g) || [];
+      blocks.forEach(block => {
+        const item = {};
+        block.replace(/video\d+\s*{/, '').replace(/}$/, '')
+          .split('\n').forEach(line => {
+            const [key, value] = line.split('=');
+            if (key && value) item[key.trim()] = value.replace(/"/g, '').trim();
+          });
+        entradas.push({ id: item.Id || item.ID || item.id, label: item.Label || '' });
+      });
+    }
+
+    entradas.forEach(item => {
+      const id = String(item.id || '').trim();
+      adicionarAlgoVideo(id, item.label);
+    });
+  } catch (error) {
+    console.warn('Algo Rithm: sem fonte de vídeos.', error);
+  }
+
+  // Vídeos selecionados pela tag do dia (via /machini-tag.json).
+  await carregarVideosDaTag();
+
+  // (Re)monta a vitrine embaralhada com os vídeos recém-carregados.
+  vitrineItens = null;
+  createGameList(gamesData);
+}
+
+// Adiciona um vídeo à vitrine (formato igual ao dos jogos, para misturar).
+function adicionarAlgoVideo(id, label) {
+  id = String(id || '').trim();
+  if (!/^[A-Za-z0-9_-]{11}$/.test(id)) return;
+  if (algoVideos.some(v => v.videoId === id)) return;
+
+  algoVideos.push({
+    type: 'video',
+    videoId: id,
+    name: label || id,
+    image: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+    link: `https://www.youtube.com/watch?v=${id}`
+  });
+}
+
+// Busca a seleção do dia (vídeos que têm a tag) e adiciona à vitrine.
+async function carregarVideosDaTag() {
+  const fonte = window.MACHINI_TAG_JSON || '/machini-tag.json';
+
+  try {
+    const res = await fetch(fonte, { cache: 'no-store' });
+    if (!res.ok) throw new Error('fonte indisponível');
+
+    const data = await res.json();
+    const lista = Array.isArray(data) ? data : (data.videos || []);
+    let n = 0;
+
+    lista.forEach(v => {
+      const id = String((v && (v.id || v.videoId)) || '').trim();
+      if (!/^[A-Za-z0-9_-]{11}$/.test(id)) return;
+      const antes = algoVideos.length;
+      adicionarAlgoVideo(id, v.title || v.name);
+      if (algoVideos.length > antes) n++;
+    });
+
+    if (n) console.log('Machini Tag: ' + n + ' vídeo(s) da tag do dia.');
+  } catch (error) {
+    console.warn('Machini Tag: sem vídeos da tag.', error);
+  }
+}
+
+// Toca o vídeo dentro do próprio cartão (embed preguiçoso).
+function tocarVideo(div, item) {
+  if (div.dataset.playing) return;
+  div.dataset.playing = '1';
+  div.innerHTML = '';
+
+  const iframe = document.createElement('iframe');
+  iframe.width = '100%';
+  iframe.height = '100%';
+  iframe.style.border = '0';
+  iframe.setAttribute('allowfullscreen', '');
+  iframe.setAttribute(
+    'allow',
+    'accelerometer; autoplay; clipboard-write; encrypted-media; picture-in-picture'
+  );
+  iframe.src =
+    'https://www.youtube.com/embed/' + item.videoId + '?autoplay=1&rel=0';
+
+  div.appendChild(iframe);
+}
+
 async function MainCore() {
 	    	let newGameID = -1
+
+	// Espera o passe do bot-guard antes de baixar o CDN protegido (/cdn/*).
+	if (window.botGuardGate && window.botGuardGate.ready) {
+		try { await window.botGuardGate.ready; } catch (_) {}
+	}
+
 
 function processarHTML(data) {
   const games = [];
   gamesData = [];
+  vitrineItens = null;
   newGameID = -1
   const blocks = data.match(/game\d+\s*{[^}]*}/g) || [];
 
@@ -212,7 +427,7 @@ function processarHTML(data) {
   games.forEach(g => {
     if (g.Name && g.Thumb && g.Description) {
       newGameID += 1;
-      let cdn = `https://contentdeliverynetworkmchfrenia.helioho.st/www.mchfrenia.com/teste${newGameID}.html`;
+      let cdn = `${siteBase}cdn/teste${newGameID}.html`;
       let link;
 	  if (googleSites == true){
 		  link = dominio + "rendergame?gamelinkid=" + cdn
@@ -250,7 +465,58 @@ function abrirHTMLLocal(event) {
   reader.readAsText(file);
 }
 
+// --- Lê um JSON de vídeos (formato do Algo Rithm: [{id,label}]) e substitui
+// os vídeos da vitrine pelos do arquivo, do mesmo jeito que a lista do CDN
+// (cdn/algoVideos.json) já faz. Os jogos continuam iguais. ---
+function abrirJSONVideos(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    let lista;
+    try {
+      lista = JSON.parse(e.target.result);
+    } catch (error) {
+      console.error("JSON inválido:", error);
+      return;
+    }
+    if (!Array.isArray(lista)) {
+      console.error("O JSON deve ser uma lista de vídeos.");
+      return;
+    }
+
+    // Substitui os vídeos do Algo Rithm (não mexe nos jogos).
+    algoVideos = [];
+
+    lista.forEach(item => {
+      if (!item || typeof item !== "object") return;
+
+      let id = String(item.id || item.ID || item.Id || "").trim();
+      const fromUrl = id.match(
+        /(?:v=|youtu\.be\/|\/shorts\/|\/embed\/)([A-Za-z0-9_-]{11})/
+      );
+      if (fromUrl) id = fromUrl[1];
+
+      const label = item.label || item.Label || item.name || "";
+      adicionarAlgoVideo(id, label);
+    });
+
+    // Re-monta a vitrine com os vídeos do arquivo (mesmo mecanismo de antes).
+    vitrineItens = null;
+    createGameList(gamesData);
+
+    // Permite escolher o mesmo arquivo de novo no botão "puxar playlist".
+    event.target.value = "";
+  };
+  reader.readAsText(file);
+}
+
 document.getElementById("htmlFileInput").addEventListener("change", abrirHTMLLocal);
+document.getElementById("jsonVideosInput").addEventListener("change", abrirJSONVideos);
+document.getElementById("puxarPlaylist").addEventListener("click", () => {
+  document.getElementById("jsonVideosInput").click();
+});
 document.getElementById("addHome").addEventListener("click", () => {
 	createGameList(gamesData);
 });
@@ -299,7 +565,7 @@ blocks.forEach(block => {
 			if (g.Name && g.Thumb && g.Description) {
 				newGameID += 1
 				console.log(newGameID)
-	    			let cdn = `https://contentdeliverynetworkmchfrenia.helioho.st/www.mchfrenia.com/teste${newGameID}.html`;
+	    			let cdn = `${siteBase}cdn/teste${newGameID}.html`;
             			//const created_at = item.created_at;
 						let link;
 						if (redirectAllToDestination == true) {
@@ -332,6 +598,9 @@ blocks.forEach(block => {
 	});
 }
 	tentarFonte();
+
+	// Carrega e mistura os vídeos do Algo Rithm na vitrine inicial.
+	carregarAlgoVideos();
 
 
 
@@ -429,30 +698,53 @@ function createGameList(data) {
 	Barra.className = "barraHorizontal";
 	document.body.querySelector(".vitrineBarra").appendChild(Barra);
 
+	// Mistura os vídeos do Algo Rithm com os jogos (ordem embaralhada da sessão).
+	const itens = montarVitrine(data);
+
 	// Calcular os índices de início e fim da página atual
         const indiceInicio = (paginaAtual - 1) * itensPorPagina;
         const indiceFim = paginaAtual * itensPorPagina;
 
 	// Obter os itens da página atual usando slice
-        const itensDaPagina = data.slice(indiceInicio, indiceFim);
+        const itensDaPagina = itens.slice(indiceInicio, indiceFim);
 
-	itensDaPagina.forEach(game => {
-		//Modificações nos elementos que apresentam as características dos jogos para ter suas proprias caracteristicas
-
+	itensDaPagina.forEach(item => {
 		let div = document.createElement("div")
 		div.setAttribute("class", "menuPortfolio")
 		Barra.appendChild(div)
 
+		if (item.type === "video") {
+			// Vídeo do Algo Rithm: clica e toca dentro do próprio cartão.
+			div.classList.add("videoCard")
+			div.title = item.name
+
+			let thumb = document.createElement("img")
+			thumb.setAttribute("width", "100%")
+			thumb.setAttribute("height", "100%")
+			thumb.src = item.image
+			thumb.alt = item.name
+			div.appendChild(thumb)
+
+			let play = document.createElement("span")
+			play.className = "playIcon"
+			play.textContent = "▶"
+			div.appendChild(play)
+
+			div.addEventListener("click", () => tocarVideo(div, item))
+			return
+		}
+
+		//Modificações nos elementos que apresentam as características dos jogos para ter suas proprias caracteristicas
 
 		let href = document.createElement("a")
-		href.setAttribute("href", game.link)
+		href.setAttribute("href", item.link)
 		div.appendChild(href)
 
 
 		let image = document.createElement("img")
 		image.setAttribute("width", "100%")
 		image.setAttribute("height", "100%")
-		image.src = game.image
+		image.src = item.image
 		href.appendChild(image)
 
 		//colunaClone.querySelector("#teste").remove()
@@ -471,8 +763,8 @@ function createGameList(data) {
         const paginationDiv = document.getElementById('pagination');
         paginationDiv.innerHTML = '';
 
-        // Calcular o número total de páginas
-        const totalPages = Math.ceil(gamesData.length / itensPorPagina);
+        // Calcular o número total de páginas (jogos + vídeos do Algo Rithm)
+        const totalPages = Math.ceil(montarVitrine(gamesData).length / itensPorPagina);
 
         // Criar botões para navegação
         for (let i = 1; i <= totalPages; i++) {
